@@ -225,6 +225,9 @@ class NetworkEventEvaluatorCfg(BaseEval[NetworkEventSpec]):
 
     evaluator: Literal["NetworkEventEvaluator"] = "NetworkEventEvaluator"
 
+    shopping_history_pagination: bool = False
+    """Allow valid storefront paging on order history requests only."""
+
     last_event_only: bool = True
     """If True, validate only the last matching event. If False, validate if ANY event matches."""
 

@@ -7726,6 +7726,7 @@
       },
       {
         "evaluator": "NetworkEventEvaluator",
+        "shopping_history_pagination": true,
         "expected": {"url": "__SHOPPING__/sales/order/history/"}
       }
     ],
@@ -7747,6 +7748,7 @@
       },
       {
         "evaluator": "NetworkEventEvaluator",
+        "shopping_history_pagination": true,
         "expected": {"url": "__SHOPPING__/sales/order/history/"}
       }
     ],
@@ -23371,6 +23373,7 @@
       },
       {
         "evaluator": "NetworkEventEvaluator",
+        "shopping_history_pagination": true,
         "expected": {"url": "__SHOPPING__/sales/order/history/"}
       }
     ],
@@ -23399,6 +23402,7 @@
       },
       {
         "evaluator": "NetworkEventEvaluator",
+        "shopping_history_pagination": true,
         "expected": {"url": "__SHOPPING__/sales/order/history/"}
       }
     ],
@@ -23427,6 +23431,7 @@
       },
       {
         "evaluator": "NetworkEventEvaluator",
+        "shopping_history_pagination": true,
         "expected": {"url": "__SHOPPING__/sales/order/history/"}
       }
     ],
@@ -23455,6 +23460,7 @@
       },
       {
         "evaluator": "NetworkEventEvaluator",
+        "shopping_history_pagination": true,
         "expected": {"url": "__SHOPPING__/sales/order/history/"}
       }
     ],
@@ -23483,6 +23489,7 @@
       },
       {
         "evaluator": "NetworkEventEvaluator",
+        "shopping_history_pagination": true,
         "expected": {"url": "__SHOPPING__/sales/order/history/"}
       }
     ],

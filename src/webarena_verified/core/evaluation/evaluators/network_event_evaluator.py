@@ -8,6 +8,7 @@ import re
 from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import parse_qsl, urlsplit
 
 from webarena_verified.core.evaluation.data_types import URL
 from webarena_verified.core.utils import logger
@@ -20,6 +21,23 @@ from .base import BaseEvaluator
 
 if TYPE_CHECKING:
     from webarena_verified.types.common import SerializableMappingProxyType
+
+
+def _valid_history_page(query: str) -> bool:
+    """Check the raw query before normalization can collapse empty or duplicate values."""
+    if not query:
+        return True
+    try:
+        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, max_num_fields=2)
+    except ValueError:
+        return False
+    params = dict(pairs)
+    if len(params) != len(pairs) or params.keys() - {"p", "limit"}:
+        return False
+
+    # Both known shopping snapshots (37 and 38 orders) have the same page bounds.
+    pages = {"10": ("1", "2", "3", "4"), "20": ("1", "2"), "50": ("1",)}
+    return params.get("p", "1") in pages.get(params.get("limit", "10"), ())
 
 
 class NetworkEventEvaluator(BaseEvaluator[NetworkEventEvaluatorCfg]):
@@ -70,10 +88,13 @@ class NetworkEventEvaluator(BaseEvaluator[NetworkEventEvaluatorCfg]):
         # Step 3: Extract relevant data from events
         extracted_data = []
         for event in selected_events:
+            # Validate after selection: a bad final page must not expose an earlier match.
+            if config.shopping_history_pagination and not _valid_history_page(urlsplit(event.url).query):
+                continue
             event_data = self._extract_event_data(event, config, context)
             extracted_data.append(event_data)
 
-        return [extracted_data[0]] if config.last_event_only else extracted_data
+        return extracted_data
 
     def _get_expected_value(self, config: NetworkEventEvaluatorCfg) -> NetworkEventSpec:
         """Get expected value from config.
@@ -328,6 +349,8 @@ class NetworkEventEvaluator(BaseEvaluator[NetworkEventEvaluatorCfg]):
             strict: Whether to use strict mode
         """
         url_value = normalized["url"]
+        if config.shopping_history_pagination and not strict:
+            url_value = urlsplit(url_value)._replace(query="").geturl()
         query_params = normalized.get("query_params")
 
         # Normalize URL with query_params and all URL-specific config
