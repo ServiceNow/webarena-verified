@@ -457,6 +457,41 @@ def pytest_generate_tests(metafunc):
         )
 
 
+def _expand_agent_response_variations(agent_response: dict[str, Any]) -> list[str]:
+    """Generate case, whitespace, markdown, and scalar-unwrap variations for a single agent response."""
+    variations = [json.dumps(dict(agent_response))]
+
+    retrieved_data = agent_response.get("retrieved_data", [])
+    assert isinstance(retrieved_data, list), "retrieved_data should be a list. (Invalid test data)"
+
+    all_items_are_strings = retrieved_data and all(isinstance(item, str) for item in retrieved_data)
+    if all_items_are_strings:
+        is_regex_data = any(is_regexp(item) for item in retrieved_data)
+        if not is_regex_data:
+            variations.append(
+                json.dumps(
+                    {
+                        **agent_response,
+                        "retrieved_data": [item.upper() for item in retrieved_data],
+                    }
+                )
+            )
+            variations.append(
+                json.dumps(
+                    {
+                        **agent_response,
+                        "retrieved_data": [f"  {item}  " for item in retrieved_data],
+                    }
+                )
+            )
+        variations.append("```json\n" + json.dumps(dict(agent_response), indent=2) + "\n\n```")
+
+    if retrieved_data and len(retrieved_data) == 1 and not isinstance(retrieved_data[0], list):
+        variations.append(json.dumps({**agent_response, "retrieved_data": retrieved_data[0]}))
+
+    return variations
+
+
 def test_evaluate_retrieval_task_valid_variations(
     task_id: int,
     variation_name: str,
@@ -468,7 +503,7 @@ def test_evaluate_retrieval_task_valid_variations(
     if variation_name in UNSUPPORTED_RETRIEVAL_VARIATIONS:
         pytest.skip(f"Unsupported retrieval variation '{variation_name}' (see NEW_TESTS_ISSUES.md)")
 
-    # Load the agent response based on variation name
+    # Load the agent response(s) based on variation name
     if variation_name.startswith("alt_") or variation_name == "base":
         # Load from dataset and select the appropriate alternative
         expected = _get_expected_from_dataset(task_id, dataset)
@@ -481,10 +516,12 @@ def test_evaluate_retrieval_task_valid_variations(
         if matching_alt is None:
             raise ValueError(f"Alternative {variation_name} not found for task {task_id}")
 
-        agent_response = {
-            **expected,
-            "retrieved_data": matching_alt,
-        }
+        agent_responses = [
+            {
+                **expected,
+                "retrieved_data": matching_alt,
+            }
+        ]
     else:
         # Load from consolidated variations file (includes format variations and special cases)
         # Format variations are pre-generated via tmp/generate_format_variations.py
@@ -492,51 +529,21 @@ def test_evaluate_retrieval_task_valid_variations(
             task_variations = test_variations_data[task_id]
             if variation_name in task_variations.get("valid", {}):
                 retrieved_data = task_variations["valid"][variation_name]
-                agent_response = _reconstruct_agent_response(retrieved_data)
+                # Flatten any expected-style alternative lists into valid single-value agent responses
+                agent_responses = [
+                    _reconstruct_agent_response(alt_data)
+                    for _, alt_data in _generate_alternative_combinations(retrieved_data)
+                ]
             else:
                 raise ValueError(f"Variation {variation_name} not found for task {task_id}")
         else:
             raise ValueError(f"No test data for task {task_id}")
 
-    # Generate all variations to test (case sensitivity, whitespace, format, etc.)
-    all_variations = [json.dumps(dict(agent_response))]
-
-    retrieved_data = agent_response.get("retrieved_data", [])
-    assert isinstance(retrieved_data, list), "retrieved_data should be a list. (Invalid test data)"
-
-    # Check if ALL items are strings (not lists/alternatives)
-    all_items_are_strings = retrieved_data and all(isinstance(item, str) for item in retrieved_data)
-
-    if all_items_are_strings:
-        # Skip case/whitespace variations for regex patterns
-        is_regex_data = any(is_regexp(item) for item in retrieved_data)
-
-        if not is_regex_data:
-            # Add case variations for string items
-            all_variations.append(
-                json.dumps(
-                    {
-                        **agent_response,
-                        "retrieved_data": [item.upper() for item in retrieved_data],
-                    }
-                )
-            )
-            # Add whitespace variations for string items
-            all_variations.append(
-                json.dumps(
-                    {
-                        **agent_response,
-                        "retrieved_data": [f"  {item}  " for item in retrieved_data],
-                    }
-                )
-            )
-        # Add json markdown format variations
-        all_variations.append("```json\n" + json.dumps(dict(agent_response), indent=2) + "\n\n```")
-
-    if retrieved_data and len(retrieved_data) == 1 and not isinstance(retrieved_data[0], list):
-        # Add variation with single item (not in a list)
-        # Skip if the single item is a list (alternatives) - unwrapping would change meaning
-        all_variations.append(json.dumps({**agent_response, "retrieved_data": retrieved_data[0]}))
+    all_variations = [
+        variation
+        for agent_response in agent_responses
+        for variation in _expand_agent_response_variations(agent_response)
+    ]
 
     for variation in all_variations:
         # Evaluate

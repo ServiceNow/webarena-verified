@@ -81,8 +81,8 @@ class Base64String(NormalizedType[str]):
         if not value:
             raise ValueError("Base64 string is empty")
 
-        # Regex patterns are preserved as-is (for matching decoded content later)
-        if is_regexp(value):
+        # Regex patterns are preserved as-is when allowed (for matching decoded content later)
+        if self._allow_regexp and is_regexp(value):
             return value.strip()
 
         # Decode base64 content
@@ -117,30 +117,26 @@ class Base64String(NormalizedType[str]):
         if not isinstance(other, self.__class__):
             return False
 
-        # Check for regex pattern matching
-        # If any alternative on either side is a pattern, try regex matching
-        for self_alt in self.alternatives:
-            if is_regexp(self_alt):
-                # self has pattern - match against other's alternatives (decoded content)
-                try:
-                    pattern = re.compile(self_alt, re.DOTALL)  # re.DOTALL for multiline content
-                    if any(pattern.fullmatch(other_alt) for other_alt in other.alternatives):
-                        return True
-                except re.error:
-                    # Invalid regex - fall through to standard comparison
-                    pass
-
-        for other_alt in other.alternatives:
-            if is_regexp(other_alt):
-                # other has pattern - match against self's alternatives (decoded content)
-                try:
-                    pattern = re.compile(other_alt, re.DOTALL)  # re.DOTALL for multiline content
-                    if any(pattern.fullmatch(self_alt) for self_alt in self.alternatives):
-                        return True
-                except re.error:
-                    # Invalid regex - fall through to standard comparison
-                    pass
+        # Check for regex pattern matching only on sides where regex evaluation is allowed
+        if self._matches_any_regex(self, other) or self._matches_any_regex(other, self):
+            return True
 
         # Try standard set-based comparison (check for overlap in alternatives)
         # This is the base class logic: bool(set(self.alternatives) & set(other.alternatives))
         return bool(set(self.alternatives) & set(other.alternatives))
+
+    @staticmethod
+    def _matches_any_regex(pattern_side: "Base64String", candidate_side: "Base64String") -> bool:
+        """Check whether any allowed regex alternative on pattern_side matches candidate_side."""
+        if not pattern_side._allow_regexp:
+            return False
+        for alt in pattern_side.alternatives:
+            if is_regexp(alt):
+                try:
+                    pattern = re.compile(alt, re.DOTALL)  # re.DOTALL for multiline content
+                    if any(pattern.fullmatch(candidate_alt) for candidate_alt in candidate_side.alternatives):
+                        return True
+                except re.error:
+                    # Invalid regex - fall through to standard comparison
+                    pass
+        return False

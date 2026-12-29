@@ -73,6 +73,8 @@ class Coordinates(NormalizedType[dict]):
                 if is_coord_pair:
                     # This is a coordinate pair [lat, lon], not alternatives
                     # Bypass base class alternative detection
+                    self._allow_regexp = kwargs.get("allow_regexp", True)
+                    self._allow_alternatives = kwargs.get("allow_alternatives", True)
                     self._raw_value = deepcopy(raw)
                     self.alternatives = (self._normalize_pipeline(raw),)
                     self.normalized = self.alternatives[0]

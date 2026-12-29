@@ -57,13 +57,22 @@ class ValueNormalizer:
             raise ValueError(f"Unknown type name: {type_name!r} during normalization")
         return TYPE_REGISTRY[type_name]
 
+    @staticmethod
+    def _resolve_trust_kwargs(strict: bool, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """Default regex and alternatives support from strict mode (expected vs actual)."""
+        resolved = dict(kwargs)
+        resolved.setdefault("allow_regexp", strict)
+        resolved.setdefault("allow_alternatives", strict)
+        return resolved
+
     def _normalize_simple_value(
         self, original_value: Any, item_type: dict | None, strict: bool = True, **kwargs: Any
     ) -> NormalizedType | Any:
         type_class = self._get_normalized_type_class(item_type)
+        resolved_kwargs = self._resolve_trust_kwargs(strict, kwargs)
 
         try:
-            return type_class(original_value, **kwargs)
+            return type_class(original_value, **resolved_kwargs)
         except Exception as e:
             if strict:
                 raise ValueError(
@@ -248,10 +257,11 @@ class ValueNormalizer:
             raise ValueError(f"Unknown type name: {type_name!r}")
 
         type_class = TYPE_REGISTRY[type_name]
+        resolved_kwargs = self._resolve_trust_kwargs(strict, kwargs)
 
         try:
             # NormalizedType handles both single values and lists (alternatives)
-            return type_class(value, **kwargs)
+            return type_class(value, **resolved_kwargs)
         except Exception as e:
             logger.debug(f"Normalization failed for value {value!r} with type {type_name!r}: {e}", exc_info=True)
             if strict:
@@ -303,6 +313,7 @@ class ValueNormalizer:
             raise ValueError(f"Unknown type name: {type_name!r}")
 
         type_class = TYPE_REGISTRY[type_name]
+        resolved_kwargs = self._resolve_trust_kwargs(strict, kwargs)
         result = []
 
         for i, item in enumerate(value):
@@ -311,7 +322,7 @@ class ValueNormalizer:
                 # 1. A single value → NormalizedType(item)
                 # 2. A list of alternatives → NormalizedType([alt1, alt2, ...])
                 # The NormalizedType constructor handles both cases
-                result.append(type_class(item, **kwargs))
+                result.append(type_class(item, **resolved_kwargs))
             except Exception as e:
                 if strict:
                     raise ValueError(f"Failed to normalize array element at index {i}: {item!r}") from e
@@ -395,6 +406,7 @@ class ValueNormalizer:
 
         # Get property schemas
         properties = object_schema.get("properties", {})
+        resolved_kwargs = self._resolve_trust_kwargs(strict, kwargs)
         normalized = {}
 
         for prop_name, prop_value in obj.items():
@@ -409,7 +421,7 @@ class ValueNormalizer:
             if prop_schema is None:
                 # No schema for this property - fall back to NormalizedString
                 try:
-                    normalized[prop_name] = NormalizedString(prop_value, **kwargs)
+                    normalized[prop_name] = NormalizedString(prop_value, **resolved_kwargs)
                 except Exception:
                     if strict:
                         raise
@@ -422,16 +434,18 @@ class ValueNormalizer:
             # Normalize property value (handles alternatives automatically)
             try:
                 if is_array:
-                    normalized[prop_name] = self._normalize_array(prop_value, prop_type_name, strict, **kwargs)
+                    normalized[prop_name] = self._normalize_array(prop_value, prop_type_name, strict, **resolved_kwargs)
                 elif isinstance(prop_type_name, str) and prop_type_name in TYPE_REGISTRY:
                     type_class = TYPE_REGISTRY[prop_type_name]
-                    normalized[prop_name] = type_class(prop_value, **kwargs)
+                    normalized[prop_name] = type_class(prop_value, **resolved_kwargs)
                 elif isinstance(prop_type_name, (dict, MappingProxyType)):
                     # Recursively normalize nested object
-                    normalized[prop_name] = self._normalize_object(prop_value, prop_type_name, strict, **kwargs)
+                    normalized[prop_name] = self._normalize_object(
+                        prop_value, prop_type_name, strict, **resolved_kwargs
+                    )
                 else:
                     # Unknown type, fall back to NormalizedString or keep raw
-                    normalized[prop_name] = NormalizedString(prop_value, **kwargs)
+                    normalized[prop_name] = NormalizedString(prop_value, **resolved_kwargs)
             except Exception as e:
                 if strict:
                     raise ValueError(f"Failed to normalize property '{prop_name}': {prop_value!r}") from e
