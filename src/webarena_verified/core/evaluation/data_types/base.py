@@ -37,16 +37,28 @@ class NormalizedType(Generic[T], ABC):
     alternative. Single-item lists are rejected to avoid ambiguity.
     """
 
+    _allow_regexp: bool = True
+    _allow_alternatives: bool = True
+
     def __init__(
-        self, raw: Any | list[Any], *, derender_url_fct: Callable[..., str] | None = None, **kwargs: Any
+        self,
+        raw: Any | list[Any],
+        *,
+        derender_url_fct: Callable[..., str] | None = None,
+        allow_regexp: bool = True,
+        allow_alternatives: bool = True,
+        **kwargs: Any,
     ) -> None:
         """Initialize with raw value(s) and normalize them.
 
         Args:
             raw: Single value or list/tuple of alternative values (requires 2+ items)
+            derender_url_fct: Optional URL derendering function
+            allow_regexp: Whether regex patterns (^...$) on this value are evaluated as regexes
+            allow_alternatives: Whether list/tuple inputs are interpreted as disjunctive alternatives
 
         Raises:
-            ValueError: If normalization fails or if single-item list is provided
+            ValueError: If normalization fails, alternatives are disallowed, or single-item list is provided
 
         Examples:
             NormalizedString('success')           # Single value
@@ -56,6 +68,8 @@ class NormalizedType(Generic[T], ABC):
             NormalizedNumber([10, 17])            # Multiple alternatives (2+ items)
         """
         self._raw_value = deepcopy(raw)
+        self._allow_regexp = allow_regexp
+        self._allow_alternatives = allow_alternatives
 
         # Store derender_url_fct for URL derendering in strings (best effort)
         # Default to no-op function (returns input unchanged)
@@ -65,6 +79,8 @@ class NormalizedType(Generic[T], ABC):
         # Single-item lists are rejected to avoid ambiguity
         self.alternatives: tuple[T, ...]
         if isinstance(raw, (list, tuple)):
+            if not allow_alternatives:
+                raise ValueError(f"Alternatives are not allowed for untrusted values. Got {raw!r}.")
             if len(raw) < 2:
                 raise ValueError(
                     f"Alternatives require 2+ items. Got {raw!r} with {len(raw)} item(s). "
@@ -120,6 +136,8 @@ class NormalizedType(Generic[T], ABC):
             >>> NormalizedString(["^hello$", "world"]).is_regexp
             True
         """
+        if not self._allow_regexp:
+            return False
         # Check if any alternative is a pattern
         # For most types, alternatives are the normalized values (not raw strings)
         # So we need to convert back to string for pattern checking

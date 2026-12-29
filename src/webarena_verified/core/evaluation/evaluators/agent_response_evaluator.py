@@ -116,11 +116,19 @@ class AgentResponseEvaluator(BaseEvaluator[AgentResponseEvaluatorCfg]):
                 )
             else:
                 _normalized_value = None
-                # All other fields are normalized as NormalizedString
-                if _attr_value := value.get(k, "").strip():
-                    _normalized_value = _attr_value
-                    with suppress(ValueError):
-                        _normalized_value = NormalizedString(_attr_value)
+                # All other fields are normalized as literal NormalizedString (no regex/alternatives)
+                _raw_attr = value.get(k)
+                if isinstance(_raw_attr, str):
+                    if _attr_value := _raw_attr.strip():
+                        _normalized_value = _attr_value
+                        with suppress(ValueError):
+                            _normalized_value = NormalizedString(
+                                _attr_value,
+                                allow_regexp=False,
+                                allow_alternatives=False,
+                            )
+                elif _raw_attr is not None:
+                    _normalized_value = _raw_attr
 
                 if k == "performed_operation":
                     k = "task_type"  # Store under new field name
@@ -149,6 +157,8 @@ class AgentResponseEvaluator(BaseEvaluator[AgentResponseEvaluatorCfg]):
             config.results_schema,
             strict=strict,
             derender_url_fct=_derender_url_fct,
+            allow_regexp=strict,
+            allow_alternatives=strict,
         )
 
     def _compare_values(  # type: ignore[override]

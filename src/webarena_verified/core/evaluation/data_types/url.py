@@ -83,20 +83,20 @@ class _NormalizedUrlValues(BaseModel):
             base_url=self.base_url, query_params=MappingProxyType(query_params_dict), is_regex=self.is_regex
         )
 
-    def matches_base_path(  # noqa: C901
+    def matches_base_path(
         self, other: "_NormalizedUrlValues", render_url_fct: Callable[[str], str] | None = None
     ) -> bool:
-        """Compare only base_url (ignore query_params), with regex support.
+        """Compare only base_url (ignore query_params), with asymmetric regex support.
 
         Args:
-            other: Another _NormalizedUrlValues instance to compare against
+            other: Another _NormalizedUrlValues instance to compare against (actual/candidate URL)
             render_url_fct: Optional function to render template placeholders (e.g., __GITLAB__ -> http://localhost:8023)
 
         Returns:
-            True if base paths match (using regex if is_regex=True)
+            True if base paths match (using regex only when self.is_regex=True)
 
         Note:
-            - Symmetric: works from either side (regex on left or right)
+            - Asymmetric: regex patterns are evaluated on self (expected) only, never on other (actual)
             - Rendering happens at comparison time for regex patterns and their target URLs
             - Used by NetworkEventEvaluator for filtering events by URL
         """
@@ -109,9 +109,7 @@ class _NormalizedUrlValues(BaseModel):
                 return render_url_fct(url)
             return url
 
-        # TODO: Refactor to avoid code duplication below
-        # Try matching from both directions for symmetry
-        # Case 1: self is regex pattern, other is literal
+        # Only evaluate regex when self (the trusted expected URL) is a regex pattern
         if self.is_regex:
             try:
                 # Render pattern (may contain templates like ^__GITLAB__/...)
@@ -127,36 +125,12 @@ class _NormalizedUrlValues(BaseModel):
                 # Render the other URL for comparison
                 rendered_other = render_if_needed(other.base_url)
 
-                if re.match(rendered_pattern, rendered_other):
-                    return True
+                return bool(re.match(rendered_pattern, rendered_other))
             except re.error as e:
                 raise ValueError(f"Invalid regex pattern '{self.base_url}': {e}") from e
 
-        # Case 2: other is regex pattern, self is literal (symmetric)
-        if other.is_regex:
-            try:
-                # Render pattern
-                pattern = other.base_url
-                if is_regexp(pattern):
-                    pattern_content = pattern[1:-1]
-                    rendered_pattern_content = render_if_needed(pattern_content)
-                    rendered_pattern = f"^{rendered_pattern_content}$"
-                else:
-                    rendered_pattern = render_if_needed(pattern)
-
-                # Render self for comparison
-                rendered_self = render_if_needed(self.base_url)
-
-                if re.match(rendered_pattern, rendered_self):
-                    return True
-            except re.error as e:
-                raise ValueError(f"Invalid regex pattern '{other.base_url}': {e}") from e
-
-        # Case 3: both are literals - exact match (no rendering needed, compare as-is)
-        if not self.is_regex and not other.is_regex:
-            return self.base_url.lower().rstrip("/") == other.base_url.lower().rstrip("/")
-
-        return False
+        # Exact literal match (do not evaluate regex patterns from untrusted other)
+        return self.base_url.lower().rstrip("/") == other.base_url.lower().rstrip("/")
 
     def __eq__(self, other: Any) -> bool:
         """Compare full URL including base_url and query_params, with regex support.
@@ -458,8 +432,8 @@ class URL(NormalizedType[_NormalizedUrlValues]):
         if not value:
             raise ValueError("Empty URL value")
 
-        # Auto-detect regex pattern BEFORE any processing
-        is_regex = is_regexp(value)
+        # Auto-detect regex pattern BEFORE any processing (only when regex is allowed)
+        is_regex = self._allow_regexp and is_regexp(value)
         if is_regex:
             # For regex patterns, store as-is with template placeholders
             # Rendering will happen at comparison time in matches_base_path()

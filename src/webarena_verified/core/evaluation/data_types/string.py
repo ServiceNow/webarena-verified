@@ -58,35 +58,15 @@ class NormalizedString(NormalizedType[str]):
             # DeepDiff may pass raw strings when comparing nested structures with custom operators,
             # so we need to normalize them on-the-fly for accurate comparison.
             if isinstance(other, str):
-                _other = NormalizedString(other)
+                _other = NormalizedString(other, allow_regexp=False, allow_alternatives=False)
             else:
                 return False
         else:
             _other = other
 
-        # Check for regex pattern matching
-        # If any alternative on either side is a pattern, try regex matching
-        for self_alt in self.alternatives:
-            if is_regexp(self_alt):
-                # self has pattern - match against other's alternatives
-                try:
-                    pattern = re.compile(self_alt, re.IGNORECASE)
-                    if any(pattern.fullmatch(other_alt) for other_alt in _other.alternatives):
-                        return True
-                except re.error:
-                    # Invalid regex - fall through to standard comparison
-                    pass
-
-        for other_alt in _other.alternatives:
-            if is_regexp(other_alt):
-                # other has pattern - match against self's alternatives
-                try:
-                    pattern = re.compile(other_alt, re.IGNORECASE)
-                    if any(pattern.fullmatch(self_alt) for self_alt in self.alternatives):
-                        return True
-                except re.error:
-                    # Invalid regex - fall through to standard comparison
-                    pass
+        # Check for regex pattern matching only on sides where regex evaluation is allowed
+        if self._matches_any_regex(self, _other) or self._matches_any_regex(_other, self):
+            return True
 
         # Try standard set-based comparison (check for overlap in alternatives)
         # This is the base class logic: bool(set(self.alternatives) & set(other.alternatives))
@@ -100,6 +80,22 @@ class NormalizedString(NormalizedType[str]):
 
         # Check for intersection
         return bool(self_stripped & other_stripped)
+
+    @staticmethod
+    def _matches_any_regex(pattern_side: "NormalizedString", candidate_side: "NormalizedString") -> bool:
+        """Check whether any allowed regex alternative on pattern_side matches candidate_side."""
+        if not pattern_side._allow_regexp:
+            return False
+        for alt in pattern_side.alternatives:
+            if is_regexp(alt):
+                try:
+                    pattern = re.compile(alt, re.IGNORECASE)
+                    if any(pattern.fullmatch(candidate_alt) for candidate_alt in candidate_side.alternatives):
+                        return True
+                except re.error:
+                    # Invalid regex - fall through to standard comparison
+                    pass
+        return False
 
     @staticmethod
     def _strip_prefix_suffix(s: str) -> str:
